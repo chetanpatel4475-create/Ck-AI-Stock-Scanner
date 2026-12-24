@@ -108,7 +108,8 @@ with col2:
 with col3:
     use_mcap_filter = st.checkbox("Market Cap Filter", value=True)
     min_mcap_cr = st.number_input("ઓછામાં ઓછો Market Cap (₹ Cr)", min_value=50, max_value=50000, value=250, step=50, disabled=not use_mcap_filter)
-
+use_strong_candle = st.checkbox("💪 ફક્ત Powerful Candle (Strong Body Close) જ બતાવો", value=True)
+min_body_pct = st.slider("કેન્ડલની ઓછામાં ઓછી બોડી (%)", 70, 80, 85, 5, disabled=not use_strong_candle)
 send_tg = st.checkbox("📲 પરિણામ ઓટોમેટિક Telegram પર મોકલો", value=True)
 
 if group_choice == "Nifty 500 (Auto)":
