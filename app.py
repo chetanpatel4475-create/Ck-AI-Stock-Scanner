@@ -164,17 +164,26 @@ if st.button("🚀 1-Hour BB Blast ઓટો-સ્કેન શરૂ કરો
 
         st.subheader("🤖 Gemini AI નું ટૂંકું તારણ")
         with st.spinner("AI એનાલિસિસ કરી રહ્યું છે..."):
-            client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
-            prompt = (
-                f"નીચેના ભારતીય શેરબજાર (NSE) ના શેરોમાં {candle_label} 1-Hour કેન્ડલ પર Bollinger Band Blast "
-                "સાથે Volume અને RSI(14) ના આંકડા આપેલા છે. દરેક શેર માટે ટૂંકમાં અને સરળ ગુજરાતીમાં જણાવો કે "
-                "કયા શેરમાં સૌથી વધુ મજબૂત મોમેન્ટમ છે અને ટ્રેડિંગમાં શું ધ્યાન રાખવું:\n"
-                + result_df.to_string(index=False)
-            )
-            response = client.models.generate_content(
-                model="gemini-3.5-flash",
-                contents=prompt,
-            )
-            st.write(response.text)
+            try:
+                client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
+                prompt = (
+                    f"નીચેના ભારતીય શેરબજાર (NSE) ના શેરોમાં {candle_label} 1-Hour કેન્ડલ પર Bollinger Band Blast "
+                    "સાથે Volume અને RSI(14) ના આંકડા આપેલા છે. દરેક શેર માટે ટૂંકમાં અને સરળ ગુજરાતીમાં જણાવો કે "
+                    "કયા શેરમાં સૌથી વધુ મજબૂત મોમેન્ટમ છે અને ટ્રેડિંગમાં શું ધ્યાન રાખવું:\n"
+                    + result_df.to_string(index=False)
+                )
+                try:
+                    response = client.models.generate_content(
+                        model="gemini-3.5-flash",
+                        contents=prompt,
+                    )
+                except Exception:
+                    response = client.models.generate_content(
+                        model="gemini-3.5-flash-lite",
+                        contents=prompt,
+                    )
+                st.write(response.text)
+            except Exception as e:
+                st.warning("⚠️ અત્યારે Google AI સર્વર પર વધારે ટ્રાફિક છે (503). ઉપરનું શેરોનું ટેબલ બિલકુલ સાચું છે — 1-2 મિનિટ પછી ફરી ચેક કરો.")
     else:
         st.info("આ ફિલ્ટર મુજબ અત્યારે કોઈ શેર મળ્યો નથી. Volume કે RSI ફિલ્ટર થોડું હળવું કરીને ફરી ચેક કરો.")
