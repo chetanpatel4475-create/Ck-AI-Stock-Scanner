@@ -1,13 +1,15 @@
 import streamlit as st
 import yfinance as yf
 import pandas as pd
+import requests
+import io
 from google import genai
 
 st.set_page_config(page_title="1H BB Blast Pro Scanner", layout="wide")
 st.title("🔥 1-Hour BB Blast Pro Auto-Scanner")
-st.write("Nifty 100 અને ટોપ Midcap શેરોમાં ઓટોમેટિક **Confirmed BB Blast + Volume + RSI(14)** શોધો.")
+st.write("Nifty 500 અને ટોપ Midcap શેરોમાં ઓટોમેટિક **Confirmed BB Blast + Volume + RSI(14) + Market Cap** શોધો.")
 
-# ૧. Nifty 100 અને ટોપ Midcap / F&O શેરોનું લિસ્ટ
+# ૧. બેકઅપ માટે Nifty 100 અને ટોપ Midcap લિસ્ટ
 NIFTY_100 = [
     "RELIANCE.NS", "TCS.NS", "HDFCBANK.NS", "ICICIBANK.NS", "BHARTIARTL.NS", "INFY.NS", "SBIN.NS", "ITC.NS",
     "HINDUNILVR.NS", "LT.NS", "BAJFINANCE.NS", "HCLTECH.NS", "MARUTI.NS", "SUNPHARMA.NS", "ADANIENT.NS",
@@ -45,6 +47,20 @@ MIDCAP_TOP = [
     "MAZDOCK.NS", "BDL.NS", "GRSE.NS", "FACT.NS", "RCF.NS", "KPRMILL.NS", "PATANJALI.NS"
 ]
 
+# NSE ની ઓફિશિયલ Nifty 500 લિસ્ટ ઓટોમેટિક લોડ કરવાનું ફંક્શન
+@st.cache_data(ttl=86400)
+def get_nifty_500_list():
+    try:
+        url = "https://archives.nseindia.com/content/indices/ind_nifty500list.csv"
+        headers = {"User-Agent": "Mozilla/5.0"}
+        res = requests.get(url, headers=headers, timeout=10)
+        if res.status_code == 200:
+            df = pd.read_csv(io.StringIO(res.text))
+            return [str(sym).strip() + ".NS" for sym in df["Symbol"].dropna().tolist()]
+    except Exception:
+        pass
+    return list(set(NIFTY_100 + MIDCAP_TOP))
+
 def calculate_rsi(series, period=14):
     delta = series.diff()
     gain = delta.clip(lower=0)
@@ -57,21 +73,26 @@ def calculate_rsi(series, period=14):
 # ૨. ફિલ્ટર સેટિંગ્સ
 group_choice = st.radio(
     "કયા શેર સ્કેન કરવા છે?",
-    ["બધા (Nifty 100 + Top Midcap)", "ફક્ત Nifty 100", "ફક્ત Top Midcap"],
+    ["Nifty 500 (Auto)", "Nifty 100 + Top Midcap", "ફક્ત Nifty 100", "ફક્ત Top Midcap"],
     horizontal=True
 )
 
 only_closed = st.checkbox("✅ ફક્ત પૂરી થયેલી (Confirmed) 1-Hour કેન્ડલ પર જ સ્કેન કરો", value=True)
 
-col1, col2 = st.columns(2)
+col1, col2, col3 = st.columns(3)
 with col1:
-    use_vol_filter = st.checkbox("Volume Filter લગાવો (20-Avg કરતાં વધુ)", value=True)
-    vol_multiplier = st.slider("વોલ્યુમ કેટલા ગણું હોવું જોઈએ? (x)", 1.0, 3.0, 1.2, 0.1, disabled=not use_vol_filter)
+    use_vol_filter = st.checkbox("Volume Filter (20-Avg કરતાં વધુ)", value=True)
+    vol_multiplier = st.slider("વોલ્યુમ (x)", 1.0, 3.0, 1.2, 0.1, disabled=not use_vol_filter)
 with col2:
-    use_rsi_filter = st.checkbox("RSI (14) Filter લગાવો", value=False)
-    bull_rsi_min = st.slider("Bullish માટે ઓછામાં ઓછો RSI", 50, 75, 55, disabled=not use_rsi_filter)
+    use_rsi_filter = st.checkbox("RSI (14) Filter", value=True)
+    bull_rsi_min = st.slider("Bullish માટે Min RSI", 50, 75, 60, disabled=not use_rsi_filter)
+with col3:
+    use_mcap_filter = st.checkbox("Market Cap Filter લગાવો", value=True)
+    min_mcap_cr = st.number_input("ઓછામાં ઓછો Market Cap (₹ કરોડમાં)", min_value=50, max_value=50000, value=250, step=50, disabled=not use_mcap_filter)
 
-if group_choice == "ફક્ત Nifty 100":
+if group_choice == "Nifty 500 (Auto)":
+    STOCK_LIST = get_nifty_500_list()
+elif group_choice == "ફક્ત Nifty 100":
     STOCK_LIST = NIFTY_100
 elif group_choice == "ફક્ત Top Midcap":
     STOCK_LIST = MIDCAP_TOP
@@ -115,7 +136,6 @@ if st.button("🚀 1-Hour BB Blast ઓટો-સ્કેન શરૂ કરો
                         df["Vol_Avg20"] = df["Volume"].rolling(window=20).mean()
                         df["RSI"] = calculate_rsi(df["Close"], 14)
 
-                        # Confirmed (પૂરી થયેલી) કેન્ડલ માટે -2 અને તેની આગળની માટે -3
                         if only_closed:
                             latest = df.iloc[-2]
                             prev = df.iloc[-3]
@@ -138,11 +158,25 @@ if st.button("🚀 1-Hour BB Blast ઓટો-સ્કેન શરૂ કરો
                             bear_rsi_ok = True
 
                         if (is_bullish_blast and vol_ok and bull_rsi_ok) or (is_bearish_blast and vol_ok and bear_rsi_ok):
+                            # ફક્ત બ્રેકઆઉટ મળે ત્યારે જ Market Cap ચેક કરવું (જેથી સ્પીડ ફાસ્ટ રહે)
+                            mcap_cr = None
+                            if use_mcap_filter:
+                                try:
+                                    mcap_raw = yf.Ticker(sym).fast_info.get("market_cap", None)
+                                    if mcap_raw:
+                                        mcap_cr = mcap_raw / 1e7  # કરોડમાં ફેરવવું
+                                except Exception:
+                                    mcap_cr = None
+
+                                if mcap_cr is not None and mcap_cr < min_mcap_cr:
+                                    continue
+
                             signal = "🟢 Bullish BB Blast" if is_bullish_blast else "🔴 Bearish BB Blast"
                             blast_results.append({
                                 "શેર": sym.replace(".NS", ""),
                                 "સિગ્નલ": signal,
                                 "ભાવ (₹)": round(latest["Close"], 2),
+                                "M-Cap (₹ Cr)": round(mcap_cr, 0) if mcap_cr else "N/A",
                                 "RSI (14)": round(rsi_val, 1),
                                 "Vol (x)": round(vol_ratio, 2),
                                 "BB Squeeze %": round(prev["BandWidth"], 2)
@@ -168,7 +202,7 @@ if st.button("🚀 1-Hour BB Blast ઓટો-સ્કેન શરૂ કરો
                 client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
                 prompt = (
                     f"નીચેના ભારતીય શેરબજાર (NSE) ના શેરોમાં {candle_label} 1-Hour કેન્ડલ પર Bollinger Band Blast "
-                    "સાથે Volume અને RSI(14) ના આંકડા આપેલા છે. દરેક શેર માટે ટૂંકમાં અને સરળ ગુજરાતીમાં જણાવો કે "
+                    "સાથે Market Cap, Volume અને RSI(14) ના આંકડા આપેલા છે. દરેક શેર માટે ટૂંકમાં અને સરળ ગુજરાતીમાં જણાવો કે "
                     "કયા શેરમાં સૌથી વધુ મજબૂત મોમેન્ટમ છે અને ટ્રેડિંગમાં શું ધ્યાન રાખવું:\n"
                     + result_df.to_string(index=False)
                 )
@@ -183,7 +217,7 @@ if st.button("🚀 1-Hour BB Blast ઓટો-સ્કેન શરૂ કરો
                         contents=prompt,
                     )
                 st.write(response.text)
-            except Exception as e:
+            except Exception:
                 st.warning("⚠️ અત્યારે Google AI સર્વર પર વધારે ટ્રાફિક છે (503). ઉપરનું શેરોનું ટેબલ બિલકુલ સાચું છે — 1-2 મિનિટ પછી ફરી ચેક કરો.")
     else:
         st.info("આ ફિલ્ટર મુજબ અત્યારે કોઈ શેર મળ્યો નથી. Volume કે RSI ફિલ્ટર થોડું હળવું કરીને ફરી ચેક કરો.")
