@@ -5,7 +5,7 @@ from google import genai
 
 st.set_page_config(page_title="1H BB Blast Pro Scanner", layout="wide")
 st.title("🔥 1-Hour BB Blast Pro Auto-Scanner")
-st.write("Nifty 100 અને ટોપ Midcap શેરોમાં ઓટોમેટિક **BB Blast + Volume + RSI(14)** શોધો.")
+st.write("Nifty 100 અને ટોપ Midcap શેરોમાં ઓટોમેટિક **Confirmed BB Blast + Volume + RSI(14)** શોધો.")
 
 # ૧. Nifty 100 અને ટોપ Midcap / F&O શેરોનું લિસ્ટ
 NIFTY_100 = [
@@ -45,7 +45,6 @@ MIDCAP_TOP = [
     "MAZDOCK.NS", "BDL.NS", "GRSE.NS", "FACT.NS", "RCF.NS", "KPRMILL.NS", "PATANJALI.NS"
 ]
 
-# RSI (14) ગણવાનું ફંક્શન
 def calculate_rsi(series, period=14):
     delta = series.diff()
     gain = delta.clip(lower=0)
@@ -61,6 +60,8 @@ group_choice = st.radio(
     ["બધા (Nifty 100 + Top Midcap)", "ફક્ત Nifty 100", "ફક્ત Top Midcap"],
     horizontal=True
 )
+
+only_closed = st.checkbox("✅ ફક્ત પૂરી થયેલી (Confirmed) 1-Hour કેન્ડલ પર જ સ્કેન કરો", value=True)
 
 col1, col2 = st.columns(2)
 with col1:
@@ -105,7 +106,7 @@ if st.button("🚀 1-Hour BB Blast ઓટો-સ્કેન શરૂ કરો
             for sym in batch:
                 try:
                     df = data[sym].dropna() if len(batch) > 1 else data.dropna()
-                    if len(df) >= 25:
+                    if len(df) >= 26:
                         df["SMA20"] = df["Close"].rolling(window=20).mean()
                         df["STD20"] = df["Close"].rolling(window=20).std()
                         df["Upper"] = df["SMA20"] + (2 * df["STD20"])
@@ -114,17 +115,20 @@ if st.button("🚀 1-Hour BB Blast ઓટો-સ્કેન શરૂ કરો
                         df["Vol_Avg20"] = df["Volume"].rolling(window=20).mean()
                         df["RSI"] = calculate_rsi(df["Close"], 14)
 
-                        latest = df.iloc[-1]
-                        prev = df.iloc[-2]
+                        # Confirmed (પૂરી થયેલી) કેન્ડલ માટે -2 અને તેની આગળની માટે -3
+                        if only_closed:
+                            latest = df.iloc[-2]
+                            prev = df.iloc[-3]
+                        else:
+                            latest = df.iloc[-1]
+                            prev = df.iloc[-2]
 
-                        # વોલ્યુમ રેશિયો
                         vol_ratio = (latest["Volume"] / prev["Vol_Avg20"]) if prev["Vol_Avg20"] > 0 else 0
                         rsi_val = latest["RSI"]
 
                         is_bullish_blast = (latest["Close"] > latest["Upper"]) and (prev["Close"] <= prev["Upper"])
                         is_bearish_blast = (latest["Close"] < latest["Lower"]) and (prev["Close"] >= prev["Lower"])
 
-                        # Volume અને RSI ફિલ્ટર ચેક
                         vol_ok = (vol_ratio >= vol_multiplier) if use_vol_filter else True
                         if use_rsi_filter:
                             bull_rsi_ok = (rsi_val >= bull_rsi_min)
@@ -153,16 +157,16 @@ if st.button("🚀 1-Hour BB Blast ઓટો-સ્કેન શરૂ કરો
     progress_bar.empty()
 
     if blast_results:
-        st.success(f"🎉 કુલ {len(blast_results)} શેરોમાં મજબૂત 1-Hour BB Blast મળ્યું છે!")
+        candle_label = "Confirmed (પૂરી થયેલી)" if only_closed else "Running (ચાલુ)"
+        st.success(f"🎉 કુલ {len(blast_results)} શેરોમાં {candle_label} 1-Hour BB Blast મળ્યું છે!")
         result_df = pd.DataFrame(blast_results)
         st.dataframe(result_df, use_container_width=True)
 
-        # Gemini AI એનાલિસિસ
         st.subheader("🤖 Gemini AI નું ટૂંકું તારણ")
         with st.spinner("AI એનાલિસિસ કરી રહ્યું છે..."):
             client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
             prompt = (
-                "નીચેના ભારતીય શેરબજાર (NSE) ના શેરોમાં 1-Hour ટાઈમફ્રેમ પર Bollinger Band Blast "
+                f"નીચેના ભારતીય શેરબજાર (NSE) ના શેરોમાં {candle_label} 1-Hour કેન્ડલ પર Bollinger Band Blast "
                 "સાથે Volume અને RSI(14) ના આંકડા આપેલા છે. દરેક શેર માટે ટૂંકમાં અને સરળ ગુજરાતીમાં જણાવો કે "
                 "કયા શેરમાં સૌથી વધુ મજબૂત મોમેન્ટમ છે અને ટ્રેડિંગમાં શું ધ્યાન રાખવું:\n"
                 + result_df.to_string(index=False)
