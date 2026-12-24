@@ -47,7 +47,7 @@ if st.button("🔍 સ્કેન અને AI એનાલિસિસ કર�
                 + "\n".join(stock_summary)
             )
             response = client.models.generate_content(
-                model="gemini-2.5-flash",
+                model="gemini-3.5-flash",
                 contents=prompt,
             )
             st.write(response.text)
