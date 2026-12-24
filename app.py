@@ -7,7 +7,7 @@ from google import genai
 
 st.set_page_config(page_title="1H BB Blast Pro Scanner", layout="wide")
 st.title("🔥 1-Hour BB Blast Pro Auto-Scanner")
-st.write("Nifty 500 અને ટોપ Midcap શેરોમાં ઓટોમેટિક **Confirmed BB Blast + Volume + RSI(14) + Market Cap** શોધો.")
+st.write("Nifty 500 અને ટોપ Midcap શેરોમાં ઓટોમેટિક **Confirmed BB Blast + Volume + RSI(14) + Market Cap + Telegram Alert**.")
 
 # ૧. બેકઅપ માટે Nifty 100 અને ટોપ Midcap લિસ્ટ
 NIFTY_100 = [
@@ -47,7 +47,6 @@ MIDCAP_TOP = [
     "MAZDOCK.NS", "BDL.NS", "GRSE.NS", "FACT.NS", "RCF.NS", "KPRMILL.NS", "PATANJALI.NS"
 ]
 
-# NSE ની ઓફિશિયલ Nifty 500 લિસ્ટ ઓટોમેટિક લોડ કરવાનું ફંક્શન
 @st.cache_data(ttl=86400)
 def get_nifty_500_list():
     try:
@@ -70,6 +69,22 @@ def calculate_rsi(series, period=14):
     rs = avg_gain / avg_loss.replace(0, float("nan"))
     return 100 - (100 / (1 + rs))
 
+def send_telegram_alert(message):
+    try:
+        token = st.secrets.get("TELEGRAM_BOT_TOKEN", "")
+        chat_id = st.secrets.get("TELEGRAM_CHAT_ID", "")
+        if token and chat_id:
+            url = f"https://api.telegram.org/bot{token}/sendMessage"
+            requests.post(
+                url,
+                data={"chat_id": chat_id, "text": message, "parse_mode": "HTML"},
+                timeout=10
+            )
+            return True
+    except Exception:
+        pass
+    return False
+
 # ૨. ફિલ્ટર સેટિંગ્સ
 group_choice = st.radio(
     "કયા શેર સ્કેન કરવા છે?",
@@ -77,7 +92,11 @@ group_choice = st.radio(
     horizontal=True
 )
 
-only_closed = st.checkbox("✅ ફક્ત પૂરી થયેલી (Confirmed) 1-Hour કેન્ડલ પર જ સ્કેન કરો", value=True)
+scan_mode = st.radio(
+    "કેટલા સમયનો ડેટા સ્કેન કરવો છે?",
+    ["છેલ્લી 1 પૂરી થયેલી કેન્ડલ (Confirmed)", "છેલ્લા 2 દિવસ (Last 2 Days)"],
+    horizontal=True
+)
 
 col1, col2, col3 = st.columns(3)
 with col1:
@@ -87,8 +106,10 @@ with col2:
     use_rsi_filter = st.checkbox("RSI (14) Filter", value=True)
     bull_rsi_min = st.slider("Bullish માટે Min RSI", 50, 75, 60, disabled=not use_rsi_filter)
 with col3:
-    use_mcap_filter = st.checkbox("Market Cap Filter લગાવો", value=True)
-    min_mcap_cr = st.number_input("ઓછામાં ઓછો Market Cap (₹ કરોડમાં)", min_value=50, max_value=50000, value=250, step=50, disabled=not use_mcap_filter)
+    use_mcap_filter = st.checkbox("Market Cap Filter", value=True)
+    min_mcap_cr = st.number_input("ઓછામાં ઓછો Market Cap (₹ Cr)", min_value=50, max_value=50000, value=250, step=50, disabled=not use_mcap_filter)
+
+send_tg = st.checkbox("📲 પરિણામ ઓટોમેટિક Telegram પર મોકલો", value=True)
 
 if group_choice == "Nifty 500 (Auto)":
     STOCK_LIST = get_nifty_500_list()
@@ -127,7 +148,7 @@ if st.button("🚀 1-Hour BB Blast ઓટો-સ્કેન શરૂ કરો
             for sym in batch:
                 try:
                     df = data[sym].dropna() if len(batch) > 1 else data.dropna()
-                    if len(df) >= 26:
+                    if len(df) >= 35:
                         df["SMA20"] = df["Close"].rolling(window=20).mean()
                         df["STD20"] = df["Close"].rolling(window=20).std()
                         df["Upper"] = df["SMA20"] + (2 * df["STD20"])
@@ -136,51 +157,59 @@ if st.button("🚀 1-Hour BB Blast ઓટો-સ્કેન શરૂ કરો
                         df["Vol_Avg20"] = df["Volume"].rolling(window=20).mean()
                         df["RSI"] = calculate_rsi(df["Close"], 14)
 
-                        if only_closed:
-                            latest = df.iloc[-2]
-                            prev = df.iloc[-3]
+                        # છેલ્લી 1 પૂરી થયેલી કેન્ડલ કે છેલ્લા 2 દિવસ (આશરે 14 1-Hour કેન્ડલ)
+                        if scan_mode == "છેલ્લા 2 દિવસ (Last 2 Days)":
+                            indices_to_check = range(len(df) - 14, len(df))
                         else:
-                            latest = df.iloc[-1]
-                            prev = df.iloc[-2]
+                            indices_to_check = [len(df) - 2]
 
-                        vol_ratio = (latest["Volume"] / prev["Vol_Avg20"]) if prev["Vol_Avg20"] > 0 else 0
-                        rsi_val = latest["RSI"]
+                        mcap_cr = None
+                        mcap_checked = False
 
-                        is_bullish_blast = (latest["Close"] > latest["Upper"]) and (prev["Close"] <= prev["Upper"])
-                        is_bearish_blast = (latest["Close"] < latest["Lower"]) and (prev["Close"] >= prev["Lower"])
+                        for i in indices_to_check:
+                            if i < 2:
+                                continue
+                            latest = df.iloc[i]
+                            prev = df.iloc[i - 1]
 
-                        vol_ok = (vol_ratio >= vol_multiplier) if use_vol_filter else True
-                        if use_rsi_filter:
-                            bull_rsi_ok = (rsi_val >= bull_rsi_min)
-                            bear_rsi_ok = (rsi_val <= (100 - bull_rsi_min))
-                        else:
-                            bull_rsi_ok = True
-                            bear_rsi_ok = True
+                            vol_ratio = (latest["Volume"] / prev["Vol_Avg20"]) if prev["Vol_Avg20"] > 0 else 0
+                            rsi_val = latest["RSI"]
 
-                        if (is_bullish_blast and vol_ok and bull_rsi_ok) or (is_bearish_blast and vol_ok and bear_rsi_ok):
-                            # ફક્ત બ્રેકઆઉટ મળે ત્યારે જ Market Cap ચેક કરવું (જેથી સ્પીડ ફાસ્ટ રહે)
-                            mcap_cr = None
-                            if use_mcap_filter:
-                                try:
-                                    mcap_raw = yf.Ticker(sym).fast_info.get("market_cap", None)
-                                    if mcap_raw:
-                                        mcap_cr = mcap_raw / 1e7  # કરોડમાં ફેરવવું
-                                except Exception:
-                                    mcap_cr = None
+                            is_bullish_blast = (latest["Close"] > latest["Upper"]) and (prev["Close"] <= prev["Upper"])
+                            is_bearish_blast = (latest["Close"] < latest["Lower"]) and (prev["Close"] >= prev["Lower"])
 
-                                if mcap_cr is not None and mcap_cr < min_mcap_cr:
-                                    continue
+                            vol_ok = (vol_ratio >= vol_multiplier) if use_vol_filter else True
+                            if use_rsi_filter:
+                                bull_rsi_ok = (rsi_val >= bull_rsi_min)
+                                bear_rsi_ok = (rsi_val <= (100 - bull_rsi_min))
+                            else:
+                                bull_rsi_ok = True
+                                bear_rsi_ok = True
 
-                            signal = "🟢 Bullish BB Blast" if is_bullish_blast else "🔴 Bearish BB Blast"
-                            blast_results.append({
-                                "શેર": sym.replace(".NS", ""),
-                                "સિગ્નલ": signal,
-                                "ભાવ (₹)": round(latest["Close"], 2),
-                                "M-Cap (₹ Cr)": round(mcap_cr, 0) if mcap_cr else "N/A",
-                                "RSI (14)": round(rsi_val, 1),
-                                "Vol (x)": round(vol_ratio, 2),
-                                "BB Squeeze %": round(prev["BandWidth"], 2)
-                            })
+                            if (is_bullish_blast and vol_ok and bull_rsi_ok) or (is_bearish_blast and vol_ok and bear_rsi_ok):
+                                if use_mcap_filter and not mcap_checked:
+                                    mcap_checked = True
+                                    try:
+                                        mcap_raw = yf.Ticker(sym).fast_info.get("market_cap", None)
+                                        if mcap_raw:
+                                            mcap_cr = mcap_raw / 1e7
+                                    except Exception:
+                                        mcap_cr = None
+                                    if mcap_cr is not None and mcap_cr < min_mcap_cr:
+                                        break
+
+                                candle_time = str(df.index[i])[:16]
+                                signal = "🟢 Bullish BB Blast" if is_bullish_blast else "🔴 Bearish BB Blast"
+                                blast_results.append({
+                                    "શેર": sym.replace(".NS", ""),
+                                    "સમય": candle_time,
+                                    "સિગ્નલ": signal,
+                                    "ભાવ (₹)": round(latest["Close"], 2),
+                                    "M-Cap (₹ Cr)": round(mcap_cr, 0) if mcap_cr else "N/A",
+                                    "RSI (14)": round(rsi_val, 1),
+                                    "Vol (x)": round(vol_ratio, 2),
+                                    "BB Squeeze %": round(prev["BandWidth"], 2)
+                                })
                 except Exception:
                     continue
         except Exception:
@@ -191,17 +220,39 @@ if st.button("🚀 1-Hour BB Blast ઓટો-સ્કેન શરૂ કરો
     progress_bar.empty()
 
     if blast_results:
-        candle_label = "Confirmed (પૂરી થયેલી)" if only_closed else "Running (ચાલુ)"
-        st.success(f"🎉 કુલ {len(blast_results)} શેરોમાં {candle_label} 1-Hour BB Blast મળ્યું છે!")
+        st.success(f"🎉 કુલ {len(blast_results)} 1-Hour BB Blast સિગ્નલ મળ્યા છે!")
         result_df = pd.DataFrame(blast_results)
         st.dataframe(result_df, use_container_width=True)
 
+        # CSV Download બટન
+        csv_data = result_df.to_csv(index=False).encode("utf-8")
+        st.download_button(
+            label="📥 BB Blast ડેટા ડાઉનલોડ કરો (CSV)",
+            data=csv_data,
+            file_name="bb_blast_results.csv",
+            mime="text/csv"
+        )
+
+        # Telegram Alert
+        if send_tg:
+            msg = f"<b>🔥 1-Hour BB Blast Alert ({len(blast_results)} સિગ્નલ)</b>\n"
+            msg += f"મોડ: {scan_mode}\n\n"
+            for row in blast_results[:15]:
+                msg += f"• <b>{row['શેર']}</b> | {row['સિગ્નલ']}\n"
+                msg += f"  સમય: {row['સમય']} | ભાવ: ₹{row['ભાવ (₹)']}\n"
+                msg += f"  RSI: {row['RSI (14)']} | Vol: {row['Vol (x)']}x\n"
+            if send_telegram_alert(msg):
+                st.success("📲 Telegram પર મેસેજ મોકલી દેવાયો છે!")
+            else:
+                st.warning("Telegram મેસેજ ન ગયો — Secrets માં Token/Chat ID ચેક કરો.")
+
+        # Gemini AI એનાલિસિસ
         st.subheader("🤖 Gemini AI નું ટૂંકું તારણ")
         with st.spinner("AI એનાલિસિસ કરી રહ્યું છે..."):
             try:
                 client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
                 prompt = (
-                    f"નીચેના ભારતીય શેરબજાર (NSE) ના શેરોમાં {candle_label} 1-Hour કેન્ડલ પર Bollinger Band Blast "
+                    f"નીચેના ભારતીય શેરબજાર (NSE) ના શેરોમાં 1-Hour કેન્ડલ પર Bollinger Band Blast "
                     "સાથે Market Cap, Volume અને RSI(14) ના આંકડા આપેલા છે. દરેક શેર માટે ટૂંકમાં અને સરળ ગુજરાતીમાં જણાવો કે "
                     "કયા શેરમાં સૌથી વધુ મજબૂત મોમેન્ટમ છે અને ટ્રેડિંગમાં શું ધ્યાન રાખવું:\n"
                     + result_df.to_string(index=False)
@@ -218,6 +269,6 @@ if st.button("🚀 1-Hour BB Blast ઓટો-સ્કેન શરૂ કરો
                     )
                 st.write(response.text)
             except Exception:
-                st.warning("⚠️ અત્યારે Google AI સર્વર પર વધારે ટ્રાફિક છે (503). ઉપરનું શેરોનું ટેબલ બિલકુલ સાચું છે — 1-2 મિનિટ પછી ફરી ચેક કરો.")
+                st.warning("⚠️ અત્યારે Google AI સર્વર પર વધારે ટ્રાફિક છે (503). ઉપરનું શેરોનું ટેબલ બિલકુલ સાચું છે.")
     else:
         st.info("આ ફિલ્ટર મુજબ અત્યારે કોઈ શેર મળ્યો નથી. Volume કે RSI ફિલ્ટર થોડું હળવું કરીને ફરી ચેક કરો.")
