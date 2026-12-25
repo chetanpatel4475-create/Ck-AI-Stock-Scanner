@@ -544,3 +544,4 @@ with tab3:
             run_ai_analysis("નીચેના 52-Week High Breakout શેરોનું ટૂંકમાં અને સરળ ગુજરાતીમાં એનાલિસિસ કરો:\n" + res_df3.to_string(index=False))
         else:
             st.info("આ ફિલ્ટર મુજબ અત્યારે કોઈ શેર મળ્યો નથી. '52W High થી અંતર (%)' અથવા સ્લાઈડર થોડા હળવા કરીને ફરી ચેક કરો.")
+            openpyxl
