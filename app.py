@@ -198,7 +198,7 @@ with tab1:
         t1_use_mcap = st.checkbox("Market Cap Filter", value=True, key="t1_um")
         t1_mcap = st.number_input("Min M-Cap (₹ Cr)", 50, 50000, 250, 50, disabled=not t1_use_mcap, key="t1_m")
 
-    t1_tg = st.checkbox("📲 પરિણામ અને Excel ઓટોમેટિક Telegram પર મોકલો", value=True, key="t1_tg")
+    t1_tg = st.checkbox("📲 પરિણામ અને Excel ઓટોમેટિક Telegram પર મોકલો", value=False, key="t1_tg")
 
     if st.button("🚀 1H Bullish BB Blast સ્કેન શરૂ કરો", key="btn_t1"):
         if "GEMINI_API_KEY" not in st.secrets:
@@ -322,7 +322,7 @@ with tab2:
     with d4:
         t2_price = st.number_input("Min Price (₹)", 10, 5000, 100, 10, key="t2_p")
 
-    t2_tg = st.checkbox("📲 પરિણામ અને Excel ઓટોમેટિક Telegram પર મોકલો", value=True, key="t2_tg")
+    t2_tg = st.checkbox("📲 પરિણામ અને Excel ઓટોમેટિક Telegram પર મોકલો", value=False, key="t2_tg")
 
     if st.button("🚀 MTF BB + SMA 20 સ્કેન શરૂ કરો", key="btn_t2"):
         if "GEMINI_API_KEY" not in st.secrets:
@@ -450,7 +450,7 @@ with tab3:
         t3_body = st.slider("Min Green Body (%)", 50, 90, 70, 5, key="t3_b")
 
     t3_price = st.number_input("Min Price (₹)", 10, 5000, 100, 10, key="t3_p")
-    t3_tg = st.checkbox("📲 પરિણામ અને Excel ઓટોમેટિક Telegram પર મોકલો", value=True, key="t3_tg")
+    t3_tg = st.checkbox("📲 પરિણામ અને Excel ઓટોમેટિક Telegram પર મોકલો", value=False, key="t3_tg")
 
     if st.button("🚀 52-Week High સ્કેન શરૂ કરો", key="btn_t3"):
         if "GEMINI_API_KEY" not in st.secrets:
