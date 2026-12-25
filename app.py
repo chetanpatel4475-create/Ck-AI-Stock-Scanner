@@ -1,3 +1,10 @@
+import streamlit as st
+import yfinance as yf
+import pandas as pd
+import numpy as np
+import requests
+from io import BytesIO
+from datetime import datetime
 # ==================== STOCK LISTS ====================
 NIFTY_100 = [
     "RELIANCE.NS", "TCS.NS", "HDFCBANK.NS", "ICICIBANK.NS", "INFY.NS",
