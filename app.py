@@ -5,9 +5,9 @@ import requests
 import io
 from google import genai
 
-st.set_page_config(page_title="1H BB Blast Pro Scanner", layout="wide")
-st.title("🔥 1-Hour BB Blast Pro Auto-Scanner")
-st.write("Nifty 500 અને ટોપ Midcap શેરોમાં ઓટોમેટિક **Confirmed BB Blast + Volume + RSI(14) + Market Cap + Telegram Alert**.")
+st.set_page_config(page_title="1H Bullish BB Blast Pro", layout="wide")
+st.title("🔥 1-Hour Bullish BB Blast Pro Scanner")
+st.write("ફક્ત **🟢 Bullish ટ્રેન્ડ** અને **70%+ Powerful Green Candle** વાળા Nifty 500 શેરોનું ઓટો-સ્કેનિંગ + **Telegram Alert**.")
 
 # ૧. બેકઅપ માટે Nifty 100 અને ટોપ Midcap લિસ્ટ
 NIFTY_100 = [
@@ -98,18 +98,20 @@ scan_mode = st.radio(
     horizontal=True
 )
 
-col1, col2, col3 = st.columns(3)
+col1, col2, col3, col4 = st.columns(4)
 with col1:
-    use_vol_filter = st.checkbox("Volume Filter (20-Avg કરતાં વધુ)", value=True)
+    use_vol_filter = st.checkbox("Volume Filter (20-Avg)", value=True)
     vol_multiplier = st.slider("વોલ્યુમ (x)", 1.0, 3.0, 1.2, 0.1, disabled=not use_vol_filter)
 with col2:
     use_rsi_filter = st.checkbox("RSI (14) Filter", value=True)
-    bull_rsi_min = st.slider("Bullish માટે Min RSI", 50, 75, 60, disabled=not use_rsi_filter)
+    bull_rsi_min = st.slider("Bullish Min RSI", 50, 75, 60, disabled=not use_rsi_filter)
 with col3:
+    use_strong_candle = st.checkbox("Powerful Green Candle", value=True)
+    min_body_pct = st.slider("ઓછામાં ઓછી બોડી (%)", 50, 90, 70, 5, disabled=not use_strong_candle)
+with col4:
     use_mcap_filter = st.checkbox("Market Cap Filter", value=True)
-    min_mcap_cr = st.number_input("ઓછામાં ઓછો Market Cap (₹ Cr)", min_value=50, max_value=50000, value=250, step=50, disabled=not use_mcap_filter)
-use_strong_candle = st.checkbox("💪 ફક્ત Powerful Candle (Strong Body Close) જ બતાવો", value=True)
-min_body_pct = st.slider("કેન્ડલની ઓછામાં ઓછી બોડી (%)", 70, 80, 85, 5, disabled=not use_strong_candle)
+    min_mcap_cr = st.number_input("Min M-Cap (₹ Cr)", min_value=50, max_value=50000, value=250, step=50, disabled=not use_mcap_filter)
+
 send_tg = st.checkbox("📲 પરિણામ ઓટોમેટિક Telegram પર મોકલો", value=True)
 
 if group_choice == "Nifty 500 (Auto)":
@@ -121,9 +123,9 @@ elif group_choice == "ફક્ત Top Midcap":
 else:
     STOCK_LIST = list(set(NIFTY_100 + MIDCAP_TOP))
 
-st.info(f"કુલ {len(STOCK_LIST)} શેર સ્કેન થશે.")
+st.info(f"કુલ {len(STOCK_LIST)} શેર સ્કેન થશે — ફક્ત 🟢 Bullish BB Blast (Min {min_body_pct}% Body).")
 
-if st.button("🚀 1-Hour BB Blast ઓટો-સ્કેન શરૂ કરો"):
+if st.button("🚀 Bullish BB Blast ઓટો-સ્કેન શરૂ કરો"):
     if "GEMINI_API_KEY" not in st.secrets:
         st.error("કૃપા કરીને Streamlit Secrets માં GEMINI_API_KEY ઉમેરો.")
         st.stop()
@@ -158,7 +160,6 @@ if st.button("🚀 1-Hour BB Blast ઓટો-સ્કેન શરૂ કરો
                         df["Vol_Avg20"] = df["Volume"].rolling(window=20).mean()
                         df["RSI"] = calculate_rsi(df["Close"], 14)
 
-                        # છેલ્લી 1 પૂરી થયેલી કેન્ડલ કે છેલ્લા 2 દિવસ (આશરે 14 1-Hour કેન્ડલ)
                         if scan_mode == "છેલ્લા 2 દિવસ (Last 2 Days)":
                             indices_to_check = range(len(df) - 14, len(df))
                         else:
@@ -173,21 +174,24 @@ if st.button("🚀 1-Hour BB Blast ઓટો-સ્કેન શરૂ કરો
                             latest = df.iloc[i]
                             prev = df.iloc[i - 1]
 
+                            # ફક્ત Bullish BB Blast ચેક
+                            is_bullish_blast = (latest["Close"] > latest["Upper"]) and (prev["Close"] <= prev["Upper"])
+                            if not is_bullish_blast:
+                                continue
+
                             vol_ratio = (latest["Volume"] / prev["Vol_Avg20"]) if prev["Vol_Avg20"] > 0 else 0
                             rsi_val = latest["RSI"]
 
-                            is_bullish_blast = (latest["Close"] > latest["Upper"]) and (prev["Close"] <= prev["Upper"])
-                            is_bearish_blast = (latest["Close"] < latest["Lower"]) and (prev["Close"] >= prev["Lower"])
+                            # કેન્ડલ રેન્જ અને 70%+ Powerful Green Body ચેક
+                            candle_range = latest["High"] - latest["Low"]
+                            candle_body = latest["Close"] - latest["Open"]  # ગ્રીન કેન્ડલ માટે પ્લસ હોવી જોઈએ
+                            body_pct = (candle_body / candle_range * 100) if (candle_range > 0 and candle_body > 0) else 0
 
                             vol_ok = (vol_ratio >= vol_multiplier) if use_vol_filter else True
-                            if use_rsi_filter:
-                                bull_rsi_ok = (rsi_val >= bull_rsi_min)
-                                bear_rsi_ok = (rsi_val <= (100 - bull_rsi_min))
-                            else:
-                                bull_rsi_ok = True
-                                bear_rsi_ok = True
+                            rsi_ok = (rsi_val >= bull_rsi_min) if use_rsi_filter else True
+                            strong_ok = (candle_body > 0 and body_pct >= min_body_pct) if use_strong_candle else True
 
-                            if (is_bullish_blast and vol_ok and bull_rsi_ok) or (is_bearish_blast and vol_ok and bear_rsi_ok):
+                            if vol_ok and rsi_ok and strong_ok:
                                 if use_mcap_filter and not mcap_checked:
                                     mcap_checked = True
                                     try:
@@ -200,12 +204,13 @@ if st.button("🚀 1-Hour BB Blast ઓટો-સ્કેન શરૂ કરો
                                         break
 
                                 candle_time = str(df.index[i])[:16]
-                                signal = "🟢 Bullish BB Blast" if is_bullish_blast else "🔴 Bearish BB Blast"
                                 blast_results.append({
                                     "શેર": sym.replace(".NS", ""),
                                     "સમય": candle_time,
-                                    "સિગ્નલ": signal,
+                                    "સિગ્નલ": "🟢 Bullish BB Blast",
                                     "ભાવ (₹)": round(latest["Close"], 2),
+                                    "Range (₹)": round(candle_range, 2),
+                                    "Body %": round(body_pct, 1),
                                     "M-Cap (₹ Cr)": round(mcap_cr, 0) if mcap_cr else "N/A",
                                     "RSI (14)": round(rsi_val, 1),
                                     "Vol (x)": round(vol_ratio, 2),
@@ -221,26 +226,26 @@ if st.button("🚀 1-Hour BB Blast ઓટો-સ્કેન શરૂ કરો
     progress_bar.empty()
 
     if blast_results:
-        st.success(f"🎉 કુલ {len(blast_results)} 1-Hour BB Blast સિગ્નલ મળ્યા છે!")
+        st.success(f"🎉 કુલ {len(blast_results)} મજબૂત Bullish BB Blast સિગ્નલ મળ્યા છે!")
         result_df = pd.DataFrame(blast_results)
         st.dataframe(result_df, use_container_width=True)
 
         # CSV Download બટન
         csv_data = result_df.to_csv(index=False).encode("utf-8")
         st.download_button(
-            label="📥 BB Blast ડેટા ડાઉનલોડ કરો (CSV)",
+            label="📥 Bullish BB Blast ડેટા ડાઉનલોડ કરો (CSV)",
             data=csv_data,
-            file_name="bb_blast_results.csv",
+            file_name="bullish_bb_blast_results.csv",
             mime="text/csv"
         )
 
         # Telegram Alert
         if send_tg:
-            msg = f"<b>🔥 1-Hour BB Blast Alert ({len(blast_results)} સિગ્નલ)</b>\n"
-            msg += f"મોડ: {scan_mode}\n\n"
+            msg = f"<b>🟢 1-Hour Bullish BB Blast ({len(blast_results)} શેર)</b>\n"
+            msg += f"Body Filter: {min_body_pct}%+ | મોડ: {scan_mode}\n\n"
             for row in blast_results[:15]:
-                msg += f"• <b>{row['શેર']}</b> | {row['સિગ્નલ']}\n"
-                msg += f"  સમય: {row['સમય']} | ભાવ: ₹{row['ભાવ (₹)']}\n"
+                msg += f"• <b>{row['શેર']}</b> | ભાવ: ₹{row['ભાવ (₹)']}\n"
+                msg += f"  સમય: {row['સમય']} | Body: {row['Body %']}% (Range: ₹{row['Range (₹)']})\n"
                 msg += f"  RSI: {row['RSI (14)']} | Vol: {row['Vol (x)']}x\n"
             if send_telegram_alert(msg):
                 st.success("📲 Telegram પર મેસેજ મોકલી દેવાયો છે!")
@@ -253,9 +258,9 @@ if st.button("🚀 1-Hour BB Blast ઓટો-સ્કેન શરૂ કરો
             try:
                 client = genai.Client(api_key=st.secrets["GEMINI_API_KEY"])
                 prompt = (
-                    f"નીચેના ભારતીય શેરબજાર (NSE) ના શેરોમાં 1-Hour કેન્ડલ પર Bollinger Band Blast "
-                    "સાથે Market Cap, Volume અને RSI(14) ના આંકડા આપેલા છે. દરેક શેર માટે ટૂંકમાં અને સરળ ગુજરાતીમાં જણાવો કે "
-                    "કયા શેરમાં સૌથી વધુ મજબૂત મોમેન્ટમ છે અને ટ્રેડિંગમાં શું ધ્યાન રાખવું:\n"
+                    "નીચેના ભારતીય શેરબજાર (NSE) ના શેરોમાં 1-Hour કેન્ડલ પર 🟢 Bullish Bollinger Band Blast "
+                    "સાથે 70%+ Powerful Green Body, Market Cap, Volume અને RSI(14) ના આંકડા આપેલા છે. "
+                    "દરેક શેર માટે ટૂંકમાં અને સરળ ગુજરાતીમાં જણાવો કે કયા શેરમાં સૌથી મજબૂત મોમેન્ટમ છે અને ટ્રેડિંગમાં શું ધ્યાન રાખવું:\n"
                     + result_df.to_string(index=False)
                 )
                 try:
@@ -272,4 +277,4 @@ if st.button("🚀 1-Hour BB Blast ઓટો-સ્કેન શરૂ કરો
             except Exception:
                 st.warning("⚠️ અત્યારે Google AI સર્વર પર વધારે ટ્રાફિક છે (503). ઉપરનું શેરોનું ટેબલ બિલકુલ સાચું છે.")
     else:
-        st.info("આ ફિલ્ટર મુજબ અત્યારે કોઈ શેર મળ્યો નથી. Volume કે RSI ફિલ્ટર થોડું હળવું કરીને ફરી ચેક કરો.")
+        st.info("આ કડક ફિલ્ટર (70%+ Body + Bullish) મુજબ અત્યારે કોઈ શેર મળ્યો નથી. 'ઓછામાં ઓછી બોડી (%)' થોડી ઓછી કરીને (જેમ કે 60%) અથવા 'છેલ્લા 2 દિવસ' સિલેક્ટ કરીને ફરી ચેક કરો.")
