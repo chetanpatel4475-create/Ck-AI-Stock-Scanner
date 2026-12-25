@@ -180,7 +180,7 @@ with tab1:
     st.subheader("1-Hour Bullish BB Blast Pro (70%+ Green Candle)")
     scan_mode_1 = st.radio(
         "કેટલા સમયનો ડેટા સ્કેન કરવો છે?",
-        ["છેલ્લી 1 પૂરી થયેલી કેન્ડલ (Confirmed)", "છેલ્લા 2 દિવસ (Last 2 Days)"],
+        ["છેલ્લી 1 પૂરી થયેલી કેન્ડલ (Confirmed)", "છેલ્લા 10 દિવસ (Last 10 Days)"],
         horizontal=True,
         key="t1_mode"
     )
@@ -227,7 +227,7 @@ with tab1:
                             df["Vol_Avg20"] = df["Volume"].rolling(20).mean()
                             df["RSI"] = calculate_rsi(df["Close"], 14)
 
-                            indices = range(len(df) - 14, len(df)) if scan_mode_1 == "છેલ્લા 2 દિવસ (Last 2 Days)" else [len(df) - 2]
+                            indices = range(len(df) - 14, len(df)) if scan_mode_1 == "છેલ્લા 10 દિવસ (Last 10 Days)" else [len(df) - 10]
                             mcap_cr, mcap_checked = None, False
 
                             for i in indices:
@@ -307,7 +307,7 @@ with tab2:
 
     scan_mode_2 = st.radio(
         "કેટલા સમયનો ડેટા સ્કેન કરવો છે?",
-        ["છેલ્લી 1 પૂરી થયેલી કેન્ડલ (Latest)", "છેલ્લા 2 દિવસ (Last 2 Days)"],
+        ["છેલ્લી 1 પૂરી થયેલી કેન્ડલ (Latest)", "છેલ્લા 10 દિવસ (Last 10 Days)"],
         horizontal=True,
         key="t2_mode"
     )
@@ -434,7 +434,7 @@ with tab3:
 
     scan_mode_3 = st.radio(
         "કેટલા સમયનો ડેટા સ્કેન કરવો છે?",
-        ["છેલ્લી 1 પૂરી થયેલી કેન્ડલ (Latest)", "છેલ્લા 2 દિવસ (Last 2 Days)"],
+        ["છેલ્લી 1 પૂરી થયેલી કેન્ડલ (Latest)", "છેલ્લા 10 દિવસ (Last 10 Days)"],
         horizontal=True,
         key="t3_mode"
     )
@@ -476,7 +476,7 @@ with tab3:
                         df["Vol_Avg20"] = df["Volume"].rolling(20).mean()
                         df["RSI"] = calculate_rsi(df["Close"], 14)
 
-                        indices = [len(df) - 2, len(df) - 1] if scan_mode_3 == "છેલ્લા 2 દિવસ (Last 2 Days)" else [len(df) - 1]
+                        indices = [len(df) - 2, len(df) - 1] if scan_mode_3 == "છેલ્લા 10 દિવસ (Last 10 Days)" else [len(df) - 1]
 
                         for i in indices:
                             if i < 2:
