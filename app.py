@@ -5,6 +5,78 @@ import numpy as np
 import requests
 from io import BytesIO
 from datetime import datetime
+
+st.set_page_config(page_title="CK Pro AI Stock Scanner", layout="wide")
+st.title("📈 CK Pro AI Stock Scanner (10-Day Pro Edition)")
+
+# ==================== HELPER FUNCTIONS ====================
+def calculate_rsi(series, period=14):
+    delta = series.diff()
+    gain = (delta.where(delta > 0, 0)).rolling(window=period).mean()
+    loss = (-delta.where(delta < 0, 0)).rolling(window=period).mean()
+    rs = gain / loss.replace(0, np.nan)
+    return 100 - (100 / (1 + rs))
+
+def get_gemini_summary(prompt_text):
+    if "GEMINI_API_KEY" not in st.secrets:
+        return None
+    try:
+        api_key = st.secrets["GEMINI_API_KEY"]
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}"
+        payload = {"contents": [{"parts": [{"text": prompt_text}]}]}
+        resp = requests.post(url, json=payload, timeout=20)
+        if resp.status_code == 200:
+            data = resp.json()
+            return data["candidates"][0]["content"]["parts"][0]["text"]
+    except Exception:
+        pass
+    return None
+
+def send_to_telegram(message, df_result=None, filename="scan_results.xlsx"):
+    if "TELEGRAM_BOT_TOKEN" not in st.secrets or "TELEGRAM_CHAT_ID" not in st.secrets:
+        st.error("Streamlit Secrets માં TELEGRAM_BOT_TOKEN અથવા TELEGRAM_CHAT_ID નથી.")
+        return
+    token = st.secrets["TELEGRAM_BOT_TOKEN"]
+    chat_id = st.secrets["TELEGRAM_CHAT_ID"]
+    disclaimer = "\n\n⚠️ <i>Disclaimer: Educational & technical scanner data only. No Buy/Sell tips or SEBI-registered advisory.</i>"
+    try:
+        requests.post(
+            f"https://api.telegram.org/bot{token}/sendMessage",
+            data={"chat_id": chat_id, "text": message + disclaimer, "parse_mode": "HTML"},
+            timeout=15
+        )
+        if df_result is not None and not df_result.empty:
+            buffer = BytesIO()
+            with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
+                df_result.to_excel(writer, index=False, sheet_name="Scan_Results")
+            buffer.seek(0)
+            requests.post(
+                f"https://api.telegram.org/bot{token}/sendDocument",
+                data={"chat_id": chat_id, "caption": f"📊 {filename}"},
+                files={"document": (filename, buffer, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+                timeout=30
+            )
+        st.success("✅ Telegram પર મેસેજ અને Excel ફાઇલ મોકલાઈ ગઈ છે!")
+    except Exception as e:
+        st.warning(f"Telegram એરર: {e}")
+
+def to_excel_bytes(df):
+    buffer = BytesIO()
+    with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
+        df.to_excel(writer, index=False, sheet_name="Scan_Results")
+    return buffer.getvalue()
+
+@st.cache_data(ttl=86400)
+def get_market_cap_cr(symbol):
+    try:
+        info = yf.Ticker(symbol).fast_info
+        mcap = getattr(info, "market_cap", None)
+        if mcap:
+            return round(mcap / 1e7, 2)
+    except Exception:
+        pass
+    return None
+
 # ==================== STOCK LISTS ====================
 NIFTY_100 = [
     "RELIANCE.NS", "TCS.NS", "HDFCBANK.NS", "ICICIBANK.NS", "INFY.NS",
@@ -87,7 +159,136 @@ else:
     STOCK_LIST = list(set(NIFTY_100 + MIDCAP_TOP))
 
 st.info(f"કુલ {len(STOCK_LIST)} શેર સ્કેન થશે.")
-# ==================== TAB 2: MTF BB + SMA 20 ====================
+
+# ટેબ્સ બનાવો
+tab1, tab2, tab3 = st.tabs([
+    "🔥 1: 1H Bullish BB Blast",
+    "🚀 2: MTF BB + SMA 20",
+    "⭐ 3: 52-Week High Breakout"
+])
+
+# ==================== TAB 1: 1H Bullish BB Blast ====================
+with tab1:
+    st.subheader("1-Hour Bullish BB Blast Pro (70%+ Green Candle)")
+    scan_mode_1 = st.radio(
+        "કેટલા સમયનો ડેટા સ્કેન કરવો છે?",
+        ["છેલ્લી 1 પૂરી થયેલી કેન્ડલ (Confirmed)", "છેલ્લા 10 દિવસ (Last 10 Days)"],
+        horizontal=True,
+        key="t1_mode"
+    )
+
+    c1, c2, c3, c4 = st.columns(4)
+    with c1:
+        t1_use_vol = st.checkbox("Volume Filter", value=True, key="t1_uv")
+        t1_vol = st.slider("વોલ્યુમ (x)", 1.0, 3.0, 1.2, 0.1, disabled=not t1_use_vol, key="t1_vol")
+    with c2:
+        t1_use_rsi = st.checkbox("RSI (14) Filter", value=True, key="t1_ur")
+        t1_rsi = st.slider("Min RSI", 50, 75, 60, disabled=not t1_use_rsi, key="t1_rsi")
+    with c3:
+        t1_use_body = st.checkbox("Powerful Green Candle", value=True, key="t1_ub")
+        t1_body = st.slider("ઓછામાં ઓછી બોડી (%)", 50, 90, 70, 5, disabled=not t1_use_body, key="t1_body")
+    with c4:
+        t1_use_mcap = st.checkbox("Market Cap Filter", value=True, key="t1_um")
+        t1_mcap = st.number_input("Min M-Cap (₹ Cr)", 50, 50000, 250, 50, disabled=not t1_use_mcap, key="t1_mcap")
+
+    t1_tg = st.checkbox("📲 પરિણામ અને Excel ઓટોમેટિક Telegram પર મોકલો", value=False, key="t1_tg")
+
+    if st.button("🚀 1H Bullish BB Blast સ્કેન શરૂ કરો", key="btn_t1"):
+        if "GEMINI_API_KEY" not in st.secrets:
+            st.warning("મહેરબાની કરીને Streamlit Secrets માં GEMINI_API_KEY ઉમેરો.")
+
+        results_t1 = []
+        progress = st.progress(0)
+        status = st.empty()
+        batch_size = 50
+        batches = [STOCK_LIST[i:i + batch_size] for i in range(0, len(STOCK_LIST), batch_size)]
+
+        for idx, batch in enumerate(batches):
+            status.text(f"બેચ {idx+1}/{len(batches)} સ્કેન થઈ રહી છે...")
+            try:
+                data = yf.download(tickers=" ".join(batch), period="2mo", interval="1h", group_by="ticker", progress=False, threads=True)
+            except Exception:
+                continue
+
+            for sym in batch:
+                try:
+                    df = data[sym].dropna() if len(batch) > 1 else data.dropna()
+                    if len(df) >= 35:
+                        df["SMA20"] = df["Close"].rolling(20).mean()
+                        df["STD20"] = df["Close"].rolling(20).std()
+                        df["Upper"] = df["SMA20"] + (2 * df["STD20"])
+                        df["Lower"] = df["SMA20"] - (2 * df["STD20"])
+                        df["BandWidth"] = ((df["Upper"] - df["Lower"]) / df["SMA20"]) * 100
+                        df["Vol_Avg20"] = df["Volume"].rolling(20).mean()
+                        df["RSI"] = calculate_rsi(df["Close"], 14)
+
+                        indices = (
+                            range(max(20, len(df) - 70), len(df))
+                            if scan_mode_1 == "છેલ્લા 10 દિવસ (Last 10 Days)"
+                            else [len(df) - 1]
+                        )
+                        mcap_cr, mcap_checked = None, False
+
+                        for i in indices:
+                            row = df.iloc[i]
+                            if pd.isna(row["Upper"]) or pd.isna(row["RSI"]) or pd.isna(row["Vol_Avg20"]):
+                                continue
+
+                            candle_range = row["High"] - row["Low"]
+                            body_pct = ((row["Close"] - row["Open"]) / candle_range * 100) if candle_range > 0 else 0
+                            vol_ratio = (row["Volume"] / row["Vol_Avg20"]) if row["Vol_Avg20"] > 0 else 0
+
+                            cond_bb = (row["Close"] > row["Upper"]) and (row["Close"] > row["Open"])
+                            cond_vol = (vol_ratio >= t1_vol) if t1_use_vol else True
+                            cond_rsi = (row["RSI"] >= t1_rsi) if t1_use_rsi else True
+                            cond_body = (body_pct >= t1_body) if t1_use_body else True
+
+                            if cond_bb and cond_vol and cond_rsi and cond_body:
+                                if t1_use_mcap and not mcap_checked:
+                                    mcap_cr = get_market_cap_cr(sym)
+                                    mcap_checked = True
+                                if t1_use_mcap and (mcap_cr is None or mcap_cr < t1_mcap):
+                                    break
+                                results_t1.append({
+                                    "Symbol": sym.replace(".NS", ""),
+                                    "Date/Time": str(df.index[i])[:16],
+                                    "Close": round(float(row["Close"]), 2),
+                                    "RSI(14)": round(float(row["RSI"]), 1),
+                                    "Volume(x)": round(float(vol_ratio), 2),
+                                    "Body(%)": round(float(body_pct), 1),
+                                    "BandWidth(%)": round(float(row["BandWidth"]), 2),
+                                    "M-Cap(Cr)": mcap_cr if mcap_cr else "N/A"
+                                })
+                except Exception:
+                    continue
+            progress.progress((idx + 1) / len(batches))
+
+        status.empty()
+        if results_t1:
+            res_df1 = pd.DataFrame(results_t1)
+            st.success(f"✅ કુલ {len(res_df1)} 1H Bullish BB Blast સેટઅપ મળ્યા!")
+            st.dataframe(res_df1, use_container_width=True)
+
+            ai_note = get_gemini_summary(
+                f"ગુજરાતીમાં 3-4 ટૂંકા પોઇન્ટ્સમાં આ NSE સ્ટોક સ્કેનર પરિણામનું શૈક્ષણિક (Educational) ટેકનિકલ વિશ્લેષણ આપો (કોઈ Buy/Sell ટિપ્સ વગર):\n{res_df1.head(10).to_string(index=False)}"
+            )
+            if ai_note:
+                st.markdown("### 🤖 AI ટેકનિકલ એનાલિસિસ")
+                st.info(ai_note)
+
+            fname1 = f"1H_BB_Blast_10D_{datetime.now().strftime('%Y%m%d')}.xlsx"
+            st.download_button(
+                "📥 Excel ડાઉનલોડ કરો",
+                data=to_excel_bytes(res_df1),
+                file_name=fname1,
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            )
+            if t1_tg:
+                msg = f"🔥 <b>1H Bullish BB Blast (10 Days)</b>\nકુલ સેટઅપ: {len(res_df1)}"
+                send_to_telegram(msg, res_df1, fname1)
+        else:
+            st.info("આ શરતો મુજબ કોઈ શેર મળ્યો નથી.")
+            # ==================== TAB 2: MTF BB + SMA 20 ====================
 with tab2:
     st.subheader("MTF BB + SMA 20 Crossover (Last 10 Days)")
     c1, c2, c3 = st.columns(3)
@@ -128,7 +329,6 @@ with tab2:
                         df["RSI"] = calculate_rsi(df["Close"], 14)
 
                         mcap_cr, mcap_checked = None, False
-                        # છેલ્લા 10 ટ્રેડિંગ દિવસ સ્કેન
                         for i in range(max(20, len(df) - 10), len(df)):
                             row = df.iloc[i]
                             prev = df.iloc[i - 1]
