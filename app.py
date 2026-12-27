@@ -317,43 +317,55 @@ with tab1:
                 send_to_telegram(msg, res_df1, fname1)
         else:
             st.info("આ શરતો મુજબ કોઈ શેર મળ્યો નથી.")
-            # ==================== TAB 2: SWING MTF (Monthly/Weekly > Upper BB + Daily Crossed SMA 20) ====================
+            # ==================== TAB 2: SWING MTF (4-Day BB Breakout + 2-Day Retest + High Breakout) ====================
 with tab2:
-    st.subheader("Swing Trading MTF: Monthly & Weekly > Upper BB + Daily Crossed SMA 20")
-    st.caption("શરતો: Monthly Close > Monthly Upper BB(20,2) | Weekly Close > Weekly Upper BB(20,2) | Daily Crossed Above SMA 20 | Price > ₹100")
+    st.subheader("Swing Trading MTF: 4-Day BB Breakout + 2-Day Retest + High Breakout")
+    st.caption("દિવસ 1: > Upper BB | દિવસ 2 & 3: Red/Sideways (Day 1 Low ની ઉપર) | દિવસ 4: Day 3 High Breakout | M/W > SMA 20")
 
-    scan_mode_2 = st.radio(
-        "કેટલા સમયનો ડેટા સ્કેન કરવો છે?",
-        ["છેલ્લી 1 પૂરી થયેલી કેન્ડલ (Confirmed)", "છેલ્લા 10 દિવસ (Last 10 Days)"],
-        horizontal=True,
-        key="t2_mode"
-    )
+    col_tf2, col_mode2 = st.columns(2)
+    with col_tf2:
+        t2_tf = st.radio(
+            "ટાઈમફ્રેમ પસંદ કરો:",
+            ["1d (Daily)", "1wk (Weekly)"],
+            horizontal=True,
+            key="t2_tf"
+        )
+    with col_mode2:
+        scan_mode_2 = st.radio(
+            "કેટલા સમયનો ડેટા સ્કેન કરવો છે?",
+            ["છેલ્લી 1 પૂરી થયેલી કેન્ડલ (Confirmed)", "છેલ્લા 10 દિવસ (Last 10 Days)"],
+            horizontal=True,
+            key="t2_mode"
+        )
 
     c1, c2, c3, c4 = st.columns(4)
     with c1:
         t2_use_vol = st.checkbox("Volume Filter", value=True, key="t2_uv")
-        t2_vol = st.slider("વોલ્યુમ (x)", 1.0, 3.0, 1.5, 0.1, disabled=not t2_use_vol, key="t2_vol")
+        t2_vol = st.slider("વોલ્યુમ (x)", 1.0, 3.0, 1.1, 0.1, disabled=not t2_use_vol, key="t2_vol")
     with c2:
         t2_use_rsi = st.checkbox("RSI (14) Filter", value=True, key="t2_ur")
-        t2_rsi = st.slider("Min RSI", 45, 75, 55, disabled=not t2_use_rsi, key="t2_rsi")
+        t2_rsi = st.slider("Min RSI", 40, 75, 50, disabled=not t2_use_rsi, key="t2_rsi")
     with c3:
         t2_use_body = st.checkbox("Powerful Green Candle", value=True, key="t2_ub")
-        t2_body = st.slider("ઓછામાં ઓછી બોડી (%)", 50, 90, 70, 5, disabled=not t2_use_body, key="t2_body")
+        t2_body = st.slider("ઓછામાં ઓછી બોડી (%)", 30, 90, 50, 5, disabled=not t2_use_body, key="t2_body")
     with c4:
         t2_use_mcap = st.checkbox("Market Cap Filter", value=True, key="t2_um")
         t2_mcap = st.number_input("Min M-Cap (₹ Cr)", 50, 50000, 250, 50, disabled=not t2_use_mcap, key="t2_mcap")
 
     t2_tg = st.checkbox("📲 પરિણામ અને Excel ઓટોમેટિક Telegram પર મોકલો", value=False, key="t2_tg")
 
-    if st.button("🚀 Swing MTF સ્કેન શરૂ કરો", key="btn_t2"):
+    if st.button("🚀 Swing MTF (4-Day) સ્કેન શરૂ કરો", key="btn_t2"):
         results_t2 = []
         progress = st.progress(0)
         status = st.empty()
         batch_size = 50
         batches = [STOCK_LIST[i:i + batch_size] for i in range(0, len(STOCK_LIST), batch_size)]
 
+        selected_tf2 = "1d" if t2_tf.startswith("1d") else "1wk"
+        candles_lookback_2 = 10 if selected_tf2 == "1d" else 2
+
         for idx, batch in enumerate(batches):
-            status.text(f"બેચ {idx+1}/{len(batches)} (Monthly + Weekly + Daily) સ્કેન થઈ રહી છે...")
+            status.text(f"બેચ {idx+1}/{len(batches)} ({selected_tf2} + 4-Day Price Action) સ્કેન થઈ રહી છે...")
             try:
                 data_d = yf.download(tickers=" ".join(batch), period="6mo", interval="1d", group_by="ticker", progress=False, threads=True)
                 data_w = yf.download(tickers=" ".join(batch), period="2y", interval="1wk", group_by="ticker", progress=False, threads=True)
@@ -363,58 +375,74 @@ with tab2:
 
             for sym in batch:
                 try:
-                    # 1. MONTHLY > UPPER BB (20, 2)
+                    # 1. MONTHLY > SMA 20
                     df_m = data_m[sym].dropna() if len(batch) > 1 else data_m.dropna()
                     if len(df_m) < 21:
                         continue
                     m_sma20 = df_m["Close"].rolling(20).mean().iloc[-1]
-                    m_std20 = df_m["Close"].rolling(20).std().iloc[-1]
-                    m_upper = m_sma20 + (2 * m_std20)
-                    if not (df_m["Close"].iloc[-1] > m_upper):
+                    if not (df_m["Close"].iloc[-1] > m_sma20):
                         continue
 
-                    # 2. WEEKLY > UPPER BB (20, 2)
+                    # 2. WEEKLY > SMA 20
                     df_w = data_w[sym].dropna() if len(batch) > 1 else data_w.dropna()
                     if len(df_w) < 21:
                         continue
                     w_sma20 = df_w["Close"].rolling(20).mean().iloc[-1]
-                    w_std20 = df_w["Close"].rolling(20).std().iloc[-1]
-                    w_upper = w_sma20 + (2 * w_std20)
-                    if not (df_w["Close"].iloc[-1] > w_upper):
+                    if not (df_w["Close"].iloc[-1] > w_sma20):
                         continue
 
-                    # 3. DAILY CROSSED ABOVE SMA 20 + PRICE > 100
-                    df_d = data_d[sym].dropna() if len(batch) > 1 else data_d.dropna()
-                    if len(df_d) < 30:
+                    # 3. 4-DAY PATTERN ON SELECTED TIMEFRAME
+                    df_t = (data_d[sym].dropna() if len(batch) > 1 else data_d.dropna()) if selected_tf2 == "1d" else df_w.copy()
+                    if len(df_t) < 28:
                         continue
-                    df_d["SMA20"] = df_d["Close"].rolling(20).mean()
-                    df_d["Vol_Avg20"] = df_d["Volume"].rolling(20).mean()
-                    df_d["RSI"] = calculate_rsi(df_d["Close"], 14)
+
+                    df_t["SMA20"] = df_t["Close"].rolling(20).mean()
+                    df_t["STD20"] = df_t["Close"].rolling(20).std()
+                    df_t["Upper"] = df_t["SMA20"] + (2 * df_t["STD20"])
+                    df_t["Vol_Avg20"] = df_t["Volume"].rolling(20).mean()
+                    df_t["RSI"] = calculate_rsi(df_t["Close"], 14)
 
                     indices_t2 = (
-                        range(max(21, len(df_d) - 10), len(df_d))
+                        range(max(24, len(df_t) - candles_lookback_2), len(df_t))
                         if scan_mode_2 == "છેલ્લા 10 દિવસ (Last 10 Days)"
-                        else [len(df_d) - 1]
+                        else [len(df_t) - 1]
                     )
 
                     mcap_cr, mcap_checked = None, False
                     for i in indices_t2:
-                        row = df_d.iloc[i]
-                        prev = df_d.iloc[i - 1]
-                        if pd.isna(row["SMA20"]) or pd.isna(prev["SMA20"]) or pd.isna(row["Vol_Avg20"]):
+                        d1 = df_t.iloc[i - 3]  # દિવસ 1: BB Breakout
+                        d2 = df_t.iloc[i - 2]  # દિવસ 2: Retest 1
+                        d3 = df_t.iloc[i - 1]  # દિવસ 3: Retest 2
+                        d4 = df_t.iloc[i]      # દિવસ 4: Confirmation High Breakout
+
+                        if pd.isna(d1["Upper"]) or pd.isna(d4["Vol_Avg20"]) or pd.isna(d4["RSI"]):
                             continue
 
-                        candle_range = row["High"] - row["Low"]
-                        body_pct = ((row["Close"] - row["Open"]) / candle_range * 100) if candle_range > 0 else 0
-                        vol_ratio = (row["Volume"] / row["Vol_Avg20"]) if row["Vol_Avg20"] > 0 else 0
+                        # દિવસ 1: Upper BB ની ઉપર બંધ
+                        cond_d1 = d1["Close"] > d1["Upper"]
 
-                        cond_price = row["Close"] > 100
-                        cond_cross = (prev["Close"] <= prev["SMA20"]) and (row["Close"] > row["SMA20"]) and (row["Close"] > row["Open"])
+                        # દિવસ 2 અને 3: Red અથવા Sideways (બોડી <= 40% રેન્જની) + દિવસ 1 ના Low ની ઉપર બંધ
+                        d2_rng = d2["High"] - d2["Low"]
+                        d2_sideways = (abs(d2["Close"] - d2["Open"]) / d2_rng <= 0.40) if d2_rng > 0 else True
+                        cond_d2 = ((d2["Close"] < d2["Open"]) or d2_sideways) and (d2["Close"] >= d1["Low"])
+
+                        d3_rng = d3["High"] - d3["Low"]
+                        d3_sideways = (abs(d3["Close"] - d3["Open"]) / d3_rng <= 0.40) if d3_rng > 0 else True
+                        cond_d3 = ((d3["Close"] < d3["Open"]) or d3_sideways) and (d3["Close"] >= d1["Low"])
+
+                        # દિવસ 4: ગ્રીન કેન્ડલ + દિવસ 3 ના High ની ઉપર બંધ
+                        cond_d4 = (d4["Close"] > d4["Open"]) and (d4["Close"] > d3["High"])
+
+                        d4_rng = d4["High"] - d4["Low"]
+                        body_pct = ((d4["Close"] - d4["Open"]) / d4_rng * 100) if d4_rng > 0 else 0
+                        vol_ratio = (d4["Volume"] / d4["Vol_Avg20"]) if d4["Vol_Avg20"] > 0 else 0
+
+                        cond_price = d4["Close"] > 100
                         cond_vol = (vol_ratio >= t2_vol) if t2_use_vol else True
-                        cond_rsi = (row["RSI"] >= t2_rsi) if (t2_use_rsi and not pd.isna(row["RSI"])) else (not t2_use_rsi)
+                        cond_rsi = (d4["RSI"] >= t2_rsi) if t2_use_rsi else True
                         cond_body = (body_pct >= t2_body) if t2_use_body else True
 
-                        if cond_price and cond_cross and cond_vol and cond_rsi and cond_body:
+                        if cond_d1 and cond_d2 and cond_d3 and cond_d4 and cond_price and cond_vol and cond_rsi and cond_body:
                             if t2_use_mcap and not mcap_checked:
                                 mcap_cr = get_market_cap_cr(sym)
                                 mcap_checked = True
@@ -422,12 +450,12 @@ with tab2:
                                 break
                             results_t2.append({
                                 "Symbol": sym.replace(".NS", ""),
-                                "Date": str(df_d.index[i])[:10],
-                                "Close": round(float(row["Close"]), 2),
-                                "Daily SMA20": round(float(row["SMA20"]), 2),
-                                "Monthly > UBB": "Yes",
-                                "Weekly > UBB": "Yes",
-                                "RSI(14)": round(float(row["RSI"]), 1) if not pd.isna(row["RSI"]) else "N/A",
+                                "TF": selected_tf2,
+                                "Date": str(df_t.index[i])[:10],
+                                "Close": round(float(d4["Close"]), 2),
+                                "Day3 High": round(float(d3["High"]), 2),
+                                "Day1 Low": round(float(d1["Low"]), 2),
+                                "RSI(14)": round(float(d4["RSI"]), 1),
                                 "Volume(x)": round(float(vol_ratio), 2),
                                 "Body(%)": round(float(body_pct), 1),
                                 "M-Cap(Cr)": mcap_cr if mcap_cr else "N/A"
@@ -440,9 +468,9 @@ with tab2:
         status.empty()
         if results_t2:
             res_df2 = pd.DataFrame(results_t2)
-            st.success(f"✅ કુલ {len(res_df2)} Swing MTF સેટઅપ મળ્યા!")
+            st.success(f"✅ કુલ {len(res_df2)} Swing MTF (4-Day) સેટઅપ મળ્યા!")
             st.dataframe(res_df2, use_container_width=True)
-            fname2 = f"Swing_MTF_{datetime.now().strftime('%Y%m%d')}.xlsx"
+            fname2 = f"Swing_MTF_4Day_{selected_tf2}_{datetime.now().strftime('%Y%m%d')}.xlsx"
             st.download_button(
                 "📥 Excel ડાઉનલોડ કરો",
                 data=to_excel_bytes(res_df2),
@@ -450,22 +478,31 @@ with tab2:
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             )
             if t2_tg:
-                msg = f"🚀 <b>Swing MTF (M/W > Upper BB + D SMA20)</b>\nકુલ સેટઅપ: {len(res_df2)}"
+                msg = f"🚀 <b>Swing MTF 4-Day ({selected_tf2})</b>\nકુલ સેટઅપ: {len(res_df2)}"
                 send_to_telegram(msg, res_df2, fname2)
         else:
             st.info("આ શરતો મુજબ કોઈ Swing MTF શેર મળ્યો નથી.")
 
-# ==================== TAB 3: REAL TREND SCANNER (52W High વગર) ====================
+# ==================== TAB 3: BELOW 50 EMA + 28 EMA BREAKOUT ====================
 with tab3:
-    st.subheader("Real Trend Scanner (Golden Alignment + ADX + SMA 20)")
-    st.caption("શરતો: Close > SMA 50 > SMA 200 | ADX(14) >= 20 | SMA 20 Crossover | Price > ₹100")
+    st.subheader("50 EMA નીચે + 28 EMA ફ્રેશ બ્રેકઆઉટ (Full Volume)")
+    st.caption("શરતો: Close < EMA 50 | Fresh Crossover Above EMA 28 (Green Candle) | Price > ₹100")
 
-    scan_mode_3 = st.radio(
-        "કેટલા સમયનો ડેટા સ્કેન કરવો છે?",
-        ["છેલ્લી 1 પૂરી થયેલી કેન્ડલ (Confirmed)", "છેલ્લા 10 દિવસ (Last 10 Days)"],
-        horizontal=True,
-        key="t3_mode"
-    )
+    col_tf3, col_mode3 = st.columns(2)
+    with col_tf3:
+        t3_tf = st.radio(
+            "ટાઈમફ્રેમ પસંદ કરો:",
+            ["1d (Daily)", "1wk (Weekly)"],
+            horizontal=True,
+            key="t3_tf"
+        )
+    with col_mode3:
+        scan_mode_3 = st.radio(
+            "કેટલા સમયનો ડેટા સ્કેન કરવો છે?",
+            ["છેલ્લી 1 પૂરી થયેલી કેન્ડલ (Confirmed)", "છેલ્લા 10 દિવસ (Last 10 Days)"],
+            horizontal=True,
+            key="t3_mode"
+        )
 
     c1, c2, c3, c4 = st.columns(4)
     with c1:
@@ -473,7 +510,7 @@ with tab3:
         t3_vol = st.slider("વોલ્યુમ (x)", 1.0, 3.0, 1.5, 0.1, disabled=not t3_use_vol, key="t3_vol")
     with c2:
         t3_use_rsi = st.checkbox("RSI (14) Filter", value=True, key="t3_ur")
-        t3_rsi = st.slider("Min RSI", 45, 80, 55, disabled=not t3_use_rsi, key="t3_rsi")
+        t3_rsi = st.slider("Min RSI", 40, 80, 50, disabled=not t3_use_rsi, key="t3_rsi")
     with c3:
         t3_use_body = st.checkbox("Powerful Green Candle", value=True, key="t3_ub")
         t3_body = st.slider("ઓછામાં ઓછી બોડી (%)", 50, 90, 70, 5, disabled=not t3_use_body, key="t3_body")
@@ -481,37 +518,37 @@ with tab3:
         t3_use_mcap = st.checkbox("Market Cap Filter", value=True, key="t3_um")
         t3_mcap = st.number_input("Min M-Cap (₹ Cr)", 50, 50000, 250, 50, disabled=not t3_use_mcap, key="t3_mcap")
 
-    t3_use_adx = st.checkbox("ADX (14) Trend Strength Filter", value=True, key="t3_ua")
-    t3_adx = st.slider("Min ADX (14)", 15, 40, 20, disabled=not t3_use_adx, key="t3_adx")
     t3_tg = st.checkbox("📲 પરિણામ અને Excel ઓટોમેટિક Telegram પર મોકલો", value=False, key="t3_tg")
 
-    if st.button("📈 Real Trend સ્કેન શરૂ કરો", key="btn_t3"):
+    if st.button("📈 28 EMA બ્રેકઆઉટ સ્કેન શરૂ કરો", key="btn_t3"):
         results_t3 = []
         progress = st.progress(0)
         status = st.empty()
         batch_size = 50
         batches = [STOCK_LIST[i:i + batch_size] for i in range(0, len(STOCK_LIST), batch_size)]
 
+        selected_tf3 = "1d" if t3_tf.startswith("1d") else "1wk"
+        yf_period_3 = "6mo" if selected_tf3 == "1d" else "2y"
+        candles_lookback_3 = 10 if selected_tf3 == "1d" else 2
+
         for idx, batch in enumerate(batches):
-            status.text(f"બેચ {idx+1}/{len(batches)} (Real Trend) સ્કેન થઈ રહી છે...")
+            status.text(f"બેચ {idx+1}/{len(batches)} (EMA 50/28 - {selected_tf3}) સ્કેન થઈ રહી છે...")
             try:
-                data = yf.download(tickers=" ".join(batch), period="1y", interval="1d", group_by="ticker", progress=False, threads=True)
+                data = yf.download(tickers=" ".join(batch), period=yf_period_3, interval=selected_tf3, group_by="ticker", progress=False, threads=True)
             except Exception:
                 continue
 
             for sym in batch:
                 try:
                     df = data[sym].dropna() if len(batch) > 1 else data.dropna()
-                    if len(df) >= 210:
-                        df["SMA20"] = df["Close"].rolling(20).mean()
-                        df["SMA50"] = df["Close"].rolling(50).mean()
-                        df["SMA200"] = df["Close"].rolling(200).mean()
+                    if len(df) >= 55:
+                        df["EMA28"] = df["Close"].ewm(span=28, adjust=False).mean()
+                        df["EMA50"] = df["Close"].ewm(span=50, adjust=False).mean()
                         df["Vol_Avg20"] = df["Volume"].rolling(20).mean()
                         df["RSI"] = calculate_rsi(df["Close"], 14)
-                        df["ADX"] = calculate_adx(df, 14)
 
                         indices_t3 = (
-                            range(len(df) - 10, len(df))
+                            range(max(51, len(df) - candles_lookback_3), len(df))
                             if scan_mode_3 == "છેલ્લા 10 દિવસ (Last 10 Days)"
                             else [len(df) - 1]
                         )
@@ -520,7 +557,7 @@ with tab3:
                         for i in indices_t3:
                             row = df.iloc[i]
                             prev = df.iloc[i - 1]
-                            if pd.isna(row["SMA200"]) or pd.isna(row["SMA50"]) or pd.isna(row["SMA20"]) or pd.isna(row["Vol_Avg20"]) or pd.isna(row["RSI"]):
+                            if pd.isna(row["EMA50"]) or pd.isna(row["EMA28"]) or pd.isna(row["Vol_Avg20"]) or pd.isna(row["RSI"]):
                                 continue
 
                             candle_range = row["High"] - row["Low"]
@@ -528,14 +565,13 @@ with tab3:
                             vol_ratio = (row["Volume"] / row["Vol_Avg20"]) if row["Vol_Avg20"] > 0 else 0
 
                             cond_price = row["Close"] > 100
-                            cond_align = (row["Close"] > row["SMA50"]) and (row["SMA50"] > row["SMA200"])
-                            cond_entry = (prev["Close"] <= prev["SMA20"]) and (row["Close"] > row["SMA20"]) and (row["Close"] > row["Open"])
-                            cond_adx = (not pd.isna(row["ADX"]) and row["ADX"] >= t3_adx) if t3_use_adx else True
+                            cond_below_50 = row["Close"] < row["EMA50"]
+                            cond_cross_28 = (prev["Close"] <= prev["EMA28"]) and (row["Close"] > row["EMA28"]) and (row["Close"] > row["Open"])
                             cond_vol = (vol_ratio >= t3_vol) if t3_use_vol else True
                             cond_rsi = (row["RSI"] >= t3_rsi) if t3_use_rsi else True
                             cond_body = (body_pct >= t3_body) if t3_use_body else True
 
-                            if cond_price and cond_align and cond_entry and cond_adx and cond_vol and cond_rsi and cond_body:
+                            if cond_price and cond_below_50 and cond_cross_28 and cond_vol and cond_rsi and cond_body:
                                 if t3_use_mcap and not mcap_checked:
                                     mcap_cr = get_market_cap_cr(sym)
                                     mcap_checked = True
@@ -543,11 +579,11 @@ with tab3:
                                     break
                                 results_t3.append({
                                     "Symbol": sym.replace(".NS", ""),
+                                    "TF": selected_tf3,
                                     "Date": str(df.index[i])[:10],
                                     "Close": round(float(row["Close"]), 2),
-                                    "SMA50": round(float(row["SMA50"]), 2),
-                                    "SMA200": round(float(row["SMA200"]), 2),
-                                    "ADX(14)": round(float(row["ADX"]), 1) if not pd.isna(row["ADX"]) else "N/A",
+                                    "EMA28": round(float(row["EMA28"]), 2),
+                                    "EMA50": round(float(row["EMA50"]), 2),
                                     "RSI(14)": round(float(row["RSI"]), 1),
                                     "Volume(x)": round(float(vol_ratio), 2),
                                     "Body(%)": round(float(body_pct), 1),
@@ -561,9 +597,9 @@ with tab3:
         status.empty()
         if results_t3:
             res_df3 = pd.DataFrame(results_t3)
-            st.success(f"✅ કુલ {len(res_df3)} Real Trend સેટઅપ મળ્યા!")
+            st.success(f"✅ કુલ {len(res_df3)} (50 EMA નીચે + 28 EMA) સેટઅપ મળ્યા!")
             st.dataframe(res_df3, use_container_width=True)
-            fname3 = f"Real_Trend_{datetime.now().strftime('%Y%m%d')}.xlsx"
+            fname3 = f"EMA28_Breakout_{selected_tf3}_{datetime.now().strftime('%Y%m%d')}.xlsx"
             st.download_button(
                 "📥 Excel ડાઉનલોડ કરો",
                 data=to_excel_bytes(res_df3),
@@ -571,7 +607,7 @@ with tab3:
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             )
             if t3_tg:
-                msg = f"📈 <b>Real Trend Scanner</b>\nકુલ સેટઅપ: {len(res_df3)}"
+                msg = f"📈 <b>50 EMA નીચે + 28 EMA Breakout ({selected_tf3})</b>\nકુલ સેટઅપ: {len(res_df3)}"
                 send_to_telegram(msg, res_df3, fname3)
         else:
-            st.info("આ શરતો મુજબ કોઈ Real Trend શેર મળ્યો નથી.")
+            st.info("આ શરતો મુજબ કોઈ શેર મળ્યો નથી.")
