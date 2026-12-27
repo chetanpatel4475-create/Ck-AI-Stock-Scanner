@@ -322,6 +322,13 @@ with tab2:
     st.subheader("Swing Trading MTF: Monthly & Weekly > Upper BB + Daily Crossed SMA 20")
     st.caption("શરતો: Monthly Close > Monthly Upper BB(20,2) | Weekly Close > Weekly Upper BB(20,2) | Daily Crossed Above SMA 20 | Price > ₹100")
 
+    scan_mode_2 = st.radio(
+        "કેટલા સમયનો ડેટા સ્કેન કરવો છે?",
+        ["છેલ્લી 1 પૂરી થયેલી કેન્ડલ (Confirmed)", "છેલ્લા 10 દિવસ (Last 10 Days)"],
+        horizontal=True,
+        key="t2_mode"
+    )
+
     c1, c2, c3, c4 = st.columns(4)
     with c1:
         t2_use_vol = st.checkbox("Volume Filter", value=True, key="t2_uv")
@@ -376,7 +383,7 @@ with tab2:
                     if not (df_w["Close"].iloc[-1] > w_upper):
                         continue
 
-                    # 3. DAILY CROSSED ABOVE SMA 20 + PRICE > 100 (Last 10 Days)
+                    # 3. DAILY CROSSED ABOVE SMA 20 + PRICE > 100
                     df_d = data_d[sym].dropna() if len(batch) > 1 else data_d.dropna()
                     if len(df_d) < 30:
                         continue
@@ -384,8 +391,14 @@ with tab2:
                     df_d["Vol_Avg20"] = df_d["Volume"].rolling(20).mean()
                     df_d["RSI"] = calculate_rsi(df_d["Close"], 14)
 
+                    indices_t2 = (
+                        range(max(21, len(df_d) - 10), len(df_d))
+                        if scan_mode_2 == "છેલ્લા 10 દિવસ (Last 10 Days)"
+                        else [len(df_d) - 1]
+                    )
+
                     mcap_cr, mcap_checked = None, False
-                    for i in range(max(21, len(df_d) - 10), len(df_d)):
+                    for i in indices_t2:
                         row = df_d.iloc[i]
                         prev = df_d.iloc[i - 1]
                         if pd.isna(row["SMA20"]) or pd.isna(prev["SMA20"]) or pd.isna(row["Vol_Avg20"]):
@@ -429,7 +442,7 @@ with tab2:
             res_df2 = pd.DataFrame(results_t2)
             st.success(f"✅ કુલ {len(res_df2)} Swing MTF સેટઅપ મળ્યા!")
             st.dataframe(res_df2, use_container_width=True)
-            fname2 = f"Swing_MTF_10D_{datetime.now().strftime('%Y%m%d')}.xlsx"
+            fname2 = f"Swing_MTF_{datetime.now().strftime('%Y%m%d')}.xlsx"
             st.download_button(
                 "📥 Excel ડાઉનલોડ કરો",
                 data=to_excel_bytes(res_df2),
@@ -445,7 +458,14 @@ with tab2:
 # ==================== TAB 3: REAL TREND SCANNER (52W High વગર) ====================
 with tab3:
     st.subheader("Real Trend Scanner (Golden Alignment + ADX + SMA 20)")
-    st.caption("શરતો: Close > SMA 50 > SMA 200 | ADX(14) >= 20 | Last 10 Days SMA 20 Crossover | Price > ₹100")
+    st.caption("શરતો: Close > SMA 50 > SMA 200 | ADX(14) >= 20 | SMA 20 Crossover | Price > ₹100")
+
+    scan_mode_3 = st.radio(
+        "કેટલા સમયનો ડેટા સ્કેન કરવો છે?",
+        ["છેલ્લી 1 પૂરી થયેલી કેન્ડલ (Confirmed)", "છેલ્લા 10 દિવસ (Last 10 Days)"],
+        horizontal=True,
+        key="t3_mode"
+    )
 
     c1, c2, c3, c4 = st.columns(4)
     with c1:
@@ -490,8 +510,14 @@ with tab3:
                         df["RSI"] = calculate_rsi(df["Close"], 14)
                         df["ADX"] = calculate_adx(df, 14)
 
+                        indices_t3 = (
+                            range(len(df) - 10, len(df))
+                            if scan_mode_3 == "છેલ્લા 10 દિવસ (Last 10 Days)"
+                            else [len(df) - 1]
+                        )
+
                         mcap_cr, mcap_checked = None, False
-                        for i in range(len(df) - 10, len(df)):
+                        for i in indices_t3:
                             row = df.iloc[i]
                             prev = df.iloc[i - 1]
                             if pd.isna(row["SMA200"]) or pd.isna(row["SMA50"]) or pd.isna(row["SMA20"]) or pd.isna(row["Vol_Avg20"]) or pd.isna(row["RSI"]):
@@ -537,7 +563,7 @@ with tab3:
             res_df3 = pd.DataFrame(results_t3)
             st.success(f"✅ કુલ {len(res_df3)} Real Trend સેટઅપ મળ્યા!")
             st.dataframe(res_df3, use_container_width=True)
-            fname3 = f"Real_Trend_10D_{datetime.now().strftime('%Y%m%d')}.xlsx"
+            fname3 = f"Real_Trend_{datetime.now().strftime('%Y%m%d')}.xlsx"
             st.download_button(
                 "📥 Excel ડાઉનલોડ કરો",
                 data=to_excel_bytes(res_df3),
@@ -545,7 +571,7 @@ with tab3:
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             )
             if t3_tg:
-                msg = f"📈 <b>Real Trend Scanner (Last 10 Days)</b>\nકુલ સેટઅપ: {len(res_df3)}"
+                msg = f"📈 <b>Real Trend Scanner</b>\nકુલ સેટઅપ: {len(res_df3)}"
                 send_to_telegram(msg, res_df3, fname3)
         else:
             st.info("આ શરતો મુજબ કોઈ Real Trend શેર મળ્યો નથી.")
